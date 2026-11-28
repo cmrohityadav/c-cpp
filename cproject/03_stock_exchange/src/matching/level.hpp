@@ -49,5 +49,14 @@ namespace exchange::matching{
             order->parent_level=nullptr;
         
         }
+
+        [[nodiscard]] Order* front() const noexcept{
+            return head;
+        }
+
+        [[nodiscard]] bool is_empty() const noexcept{
+            return head==nullptr;
+        }
+
     };
 }
