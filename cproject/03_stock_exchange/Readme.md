@@ -140,8 +140,10 @@ Match ! 500 shares trade
 
 # TODo
 - learn trigger order, stop loss all
+- triviliary copy
+- std::span
 
-
+## 
 
 
 
