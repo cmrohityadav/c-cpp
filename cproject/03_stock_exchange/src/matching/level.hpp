@@ -28,5 +28,26 @@ namespace exchange::matching{
             ++order_count;
 
         }
+
+        void remove_order(Order* order)noexcept{
+            if(order->prev != nullptr){
+                order->prev->next=order->next;
+            }else{
+                head=order->next;
+            }
+
+            if(order->next != nullptr){
+                order->next->prev=order->prev;
+            }else{
+                tail=order->prev;
+            }
+            total_qty-=order->display_qty;
+            --order_count;
+
+            order->prev=nullptr;
+            order->next=nullptr;
+            order->parent_level=nullptr;
+        
+        }
     };
 }
