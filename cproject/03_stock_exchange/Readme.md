@@ -143,7 +143,16 @@ Match ! 500 shares trade
 - triviliary copy
 - std::span
 
-## 
+## PMR 
+- Polymorphic Memory Resource
+- Monotonic Buffer Resource
+
+
+# TODO
+- explicit keyword
+- std::pmr
+
+
 
 
 
