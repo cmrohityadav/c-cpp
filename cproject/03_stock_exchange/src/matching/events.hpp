@@ -137,12 +137,7 @@ namespace exchange::matching{
             return event;
         } 
 
-        static Event make(const OrderRested& value) noexcept{
-            Event event{};
-            event.type=EventType::ORDER_RESTED;
-            event.payload.order_rested=value;
-            return event;
-        } 
+        
 
         static Event make(const OrderRested& value) noexcept{
             Event event{};
@@ -151,12 +146,7 @@ namespace exchange::matching{
             return event;
         } 
 
-        static Event make(const OrderRejected& value) noexcept{
-            Event event{};
-            event.type=EventType::ORDER_REJECTED;
-            event.payload.order_rejected=value;
-            return event;
-        }
+       
 
         static Event make(const OrderRejected& value) noexcept{
             Event event{};
@@ -179,12 +169,7 @@ namespace exchange::matching{
             return event;
         }
 
-        static Event make(const OrderPartiallyFilled& value) noexcept{
-            Event event{};
-            event.type=EventType::ORDER_PARTIALLY_FILLED;
-            event.payload.order_partially_filled=value;
-            return event;
-        }
+        
 
         static Event make(const OrderFilled& value) noexcept{
             Event event{};
@@ -200,12 +185,7 @@ namespace exchange::matching{
             return event;
         }
 
-        static Event make(const OrderCanceled& value) noexcept{
-            Event event{};
-            event.type=EventType::ORDER_CANCLED;
-            event.payload.order_canceled=value;
-            return event;
-        }
+        
 
         static Event make(const Trade& value) noexcept{
             Event event{};
