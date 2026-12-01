@@ -104,7 +104,33 @@ namespace exchange::matching
             if (const auto reason = validate_new_order(order_id, side, price, qty, order_type, trigger_price, display_qty))
             {
                 emit_rejected(timestamp,order_id,*reason);
+                return events();
+                
             }
+
+            Order* order=order_pool_.allocate();
+            if(order==nullptr) [[unlikely]]{
+                emit_rejected(timestamp,order_id,ReasonCode::ORDER_POOL_EXHAUSTED);
+                return events();
+            }
+
+            const core::Quantity peak_qty=order_type==core::OrderType::ICEBERG? display_qty:0U;
+            order=std::construct_at(order,Order{
+                .id=order_id,
+                .side=side,
+                .price=price,
+                .qty=qty,
+                .original_qty=qty,
+                .display_qty=qty,
+                .hidden_qty=0,
+                .timestamp=timestamp,
+                .type=order_type,
+                .status=core::OrderStatus::NEW,
+                .participant_id=participant_id,
+                .trigger_price=trigger_price,
+                .peak_qty=peak_qty,
+            });
+
         }
 
     private:
@@ -255,6 +281,22 @@ namespace exchange::matching
             }
 
             return std::nullopt;
+        }
+
+        void emit_rejected(core::Timestamp timestamp ,core::OrderId order,ReasonCode reason){
+            push_event(Event::make(OrderRejected{
+                .sequence_number=next_sequence(),
+                .timestamp=timestamp,
+                .order_id=order_id,
+                .reason_code=reason,
+            }));
+        }
+
+        void push_event(const Event& event) noexcept{
+            if(event_count_>=EventCapacity) [[unlikely]]{
+                std::abort();
+            }
+            event_storage_[event_count_++]=event;
         }
     };
 

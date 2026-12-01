@@ -17,6 +17,7 @@ namespace exchange::matching{
         core::Quantity original_qty{0};
         core::Quantity display_qty{0};
         core::Quantity hidden_qty{0};
+        core::Timestamp timestamp{0};
         core::OrderType type{core::OrderType::LIMIT};
         core::OrderStatus status{core::OrderStatus::NEW};
         core::ParticipantId participant_id{0};
