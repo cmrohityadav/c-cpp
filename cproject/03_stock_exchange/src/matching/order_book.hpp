@@ -131,6 +131,8 @@ namespace exchange::matching
                 .peak_qty=peak_qty,
             });
 
+            prepare_visible_slice(*order);
+
         }
 
     private:
@@ -297,6 +299,18 @@ namespace exchange::matching
                 std::abort();
             }
             event_storage_[event_count_++]=event;
+        }
+
+        void prepare_visible_slice(Order& order) noexcept{
+            if(order.type!=core::OrderType::ICEBERG){
+                order.display_qty=order.qty;
+                order.hidden_qty=0;
+                return;
+            }
+
+            order.display_qty=std::min(order.qty,order.peak_qty);
+            order.hidden_qty=order.qty - order.display_qty;
+            
         }
     };
 
