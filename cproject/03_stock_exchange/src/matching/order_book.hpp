@@ -61,13 +61,13 @@ namespace exchange::matching
 
     template <
         std::size_t OrderCapacity = 1000000, std::size_t LevelCapacity = 10000,
-        std::size_t EventCapacity = 262144, std::size_t Stopcapacity = 65536>
+        std::size_t EventCapacity = 262144, std::size_t StopCapacity = 65536>
     class OrderBook
     {
         using BidMap = std::pmr::map<core::Price, Level *, std::greater<core::Price>>;
         using AskMap = std::pmr::map<core::Price, Level *, std::less<core::Price>>;
         using StopMap = std::pmr::multimap<core::Price, Order *>;
-        using OrderMap = std::pmr::unordered_map < core::OrderId, OrderRecord;
+        using OrderMap = std::pmr::unordered_map <core::OrderId, OrderRecord>;
 
         static constexpr std::size_t ORDER_INDEX_BYTES = (OrderCapacity * 128U) + (OrderCapacity * 16U);
         static constexpr std::size_t LEVEL_INDEX_BYTES = LevelCapacity * 128U;
@@ -133,6 +133,14 @@ namespace exchange::matching
 
             prepare_visible_slice(*order);
 
+            orders_.insert_or_assign(order_id,OrderRecord{
+                .order=order,
+                .last_status=core::OrderStatus::NEW
+            });
+            
+            execute_inbound_order(*order,timestamp,true);
+            return events();
+
         }
 
     private:
@@ -153,9 +161,12 @@ namespace exchange::matching
         Level *best_bid_{nullptr};
         Level *best_ask_{nullptr};
         core::MemoryPool<Order, OrderCapacity> order_pool_{};
+        core::MemoryPool<Level,LevelCapacity>level_pool_{};
 
         std::unique_ptr<Event[]> event_storage_;
         std::size_t event_count_{0};
+
+        core::MatchId next_match_id_{1};
 
         [[nodiscard]] std::span<const Event> events() const
         {
@@ -285,6 +296,20 @@ namespace exchange::matching
             return std::nullopt;
         }
 
+        void emit_accepted(core::Timestamp timestamp,const Order& order){
+
+            push_event(Event::make(OrderAccepted{
+                .sequence_number=next_sequence(),
+                .timestamp=timestamp,
+                .order_id=order.id,
+                .symbol=symbol_,
+                .side=order.side,
+                .price=order.type==core::OrderType::STOP?order.trigger_price:order.price,
+                .qty=order.qty,
+                .order_type=order.type,
+            }))
+        }
+
         void emit_rejected(core::Timestamp timestamp ,core::OrderId order,ReasonCode reason){
             push_event(Event::make(OrderRejected{
                 .sequence_number=next_sequence(),
@@ -301,6 +326,23 @@ namespace exchange::matching
             event_storage_[event_count_++]=event;
         }
 
+        void execute_inbound_order(Order& order,core::Timestamp event_timestamp,bool emit_accept_event){
+            if(emit_accept_event){
+                order.status=core::OrderStatus::ACCEPTED;
+                emit_accepted(event_timestamp,order);
+            }
+
+            if(order.is_stop_order()){
+                park_stop_order(order);
+                orders_[order.id].last_status=core::OrderStatus::ACCEPTED;
+                return;
+            }
+
+            const core::Quantity original_qty=order.qty;
+            core::Price last_fill_price=0;
+            
+        }
+
         void prepare_visible_slice(Order& order) noexcept{
             if(order.type!=core::OrderType::ICEBERG){
                 order.display_qty=order.qty;
@@ -311,6 +353,14 @@ namespace exchange::matching
             order.display_qty=std::min(order.qty,order.peak_qty);
             order.hidden_qty=order.qty - order.display_qty;
             
+        }
+
+        void park_stop_order(Order& order){
+            if(order.side==core::Side::BUY){
+               stop_buys_.emplace(order.trigger_price,&order); 
+            }else{
+                stop_sells_.emplace(order.trigger_price,&order);
+            }
         }
     };
 
