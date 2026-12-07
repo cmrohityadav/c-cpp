@@ -340,8 +340,11 @@ namespace exchange::matching
 
             const core::Quantity original_qty=order.qty;
             core::Price last_fill_price=0;
+            match(order,event_timestamp,last_fill_price);
             
         }
+
+        
 
         void prepare_visible_slice(Order& order) noexcept{
             if(order.type!=core::OrderType::ICEBERG){
@@ -361,6 +364,98 @@ namespace exchange::matching
             }else{
                 stop_sells_.emplace(order.trigger_price,&order);
             }
+        }
+
+        void match(Order& aggressor,core::Timestamp event_timestamp,core::Price& last_fill_price){
+           const Level* best_opposite= opposite_best_level(aggressor.side);
+           if(best_opposite==nullptr || !is_marketable(aggressor,best_opposite->price)){
+            return;
+           }
+
+           if(aggressor.side==core::Side::BUY){
+                match_against_levels(aggressor,asks_,core::Side::SELL,event_timestamp,last_fill_price);
+           }
+
+        }
+
+        [[nodiscard]] static bool is_marketable(const Order& aggressor,core::Price resting_price)noexcept{
+            if(aggressor.type==core::OrderType::MARKET){
+                return true;
+            }
+
+            if(aggressor.side==core::Side::BUY){
+                return aggressor.price>=resting_price;
+            }
+
+            return aggressor.price<=resting_price;
+
+        }
+
+        template<typename LevelMap>
+        void match_against_levels(Order& aggressor,LevelMap& levels,core::Side resting_side,core::Timestamp event_timestamp,core::Price& last_fill_price)
+        {
+            for(auto level_itr=levels.begin(),level_itr!= levels.end() && aggressor.qty>0; ++level_itr)
+            {
+                Level* level =level_itr->second;
+                if(level==nullptr){
+                    continue;
+                }
+
+                if(!is_marketable(aggressor,level->price)){
+                    break;
+                }
+
+                while(aggressor.qty>0 && !level->is_empty()){
+                    match_fifo_at_level(aggressor,*level,event_timestamp,last_fill_price);
+                }
+            }
+        }
+
+        void match_fifo_at_level(Order& aggressor,Level& level,core::Timestamp event_timestamp,core::Price& last_fill_pricce){
+            while(aggressor.qty>0 && !level.is_empty()){
+                Order* passive=level.front();
+                if(passive==nullptr){
+                    break;
+                }
+
+                if(passive->display_qty==0){
+                    if(passive->hidden_qty>0){
+                        replenish_iceberg(*passive,event_timestamp);
+                        continue;
+                    }
+                }
+                
+            }
+        }
+
+        void replenish_iceberg(Order& order,core::Timestamp event_timestamp){
+           Level* level=order.parent_level; 
+           if(level==nullptr){
+                return;
+            }
+            level->remove_order(&order);
+            order.timestamp=event_timestamp;
+
+            
+            const core::Quantity replenished=std::min(order.hidden_qty,order.peak_qty);
+            order.hidden_qty-=replenished;
+            order.display_qty=replenished;
+            level->add_order(&order);
+
+            emit_rested(event_timestamp,order);
+        }
+
+        void emit_rested(core::Timestamp timestamp,const Order& order){
+
+            push_event(Event::make(OrderRested{
+                .sequence_number=next_sequence(),
+                .timestamp=timestamp,
+                .order_id=order.id,
+                .symbol=symbol_,
+                .side=order.side,
+                .price=order.price,
+                .qty=order.display_qty,
+            }));
         }
     };
 
