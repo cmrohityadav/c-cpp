@@ -167,6 +167,7 @@ namespace exchange::matching
         std::size_t event_count_{0};
 
         core::MatchId next_match_id_{1};
+        core::Price last_trade_price{0};
 
         [[nodiscard]] std::span<const Event> events() const
         {
@@ -423,7 +424,12 @@ namespace exchange::matching
                         replenish_iceberg(*passive,event_timestamp);
                         continue;
                     }
+                    break;
                 }
+
+                const core::Quantity trade_qty=std::min(aggressor.qty,passive->display_qty);
+                execute_trade_slice(aggressor,*passive,trade_qty,event_timestamp,last_fill_pricce);
+
                 
             }
         }
@@ -456,6 +462,20 @@ namespace exchange::matching
                 .price=order.price,
                 .qty=order.display_qty,
             }));
+        }
+
+        void execute_trade_slice(Order& aggressor,Order& passive,core::Quantity trade_qty,core::Timestamp event_timestamp,core::Price& last_fill_price){
+            core::Price trade_price=passive.price;
+            last_fill_price=trade_price;
+            last_trade_price=trade_price;
+
+            aggressor.qty-=trade_qty;
+            passive.qty-=trade_qty;
+            passive.display_qty-=trade_qty;
+            passive.parent_level->total_qty-=trade_qty;
+            
+
+
         }
     };
 
