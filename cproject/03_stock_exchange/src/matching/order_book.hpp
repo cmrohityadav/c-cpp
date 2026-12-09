@@ -474,7 +474,49 @@ namespace exchange::matching
             passive.display_qty-=trade_qty;
             passive.parent_level->total_qty-=trade_qty;
             
+            emit_trade(event_timestamp,aggressor,passive,trade_price,trade_qty);
 
+            emit_passive_fill_state(event_timestamp,passive,trade_qty,trade_price);
+        }
+
+        void emit_trade(core::Timestamp timestamp,const Order& aggressor,const Order& passive,core::Price price,core::Quantity qty){
+            const core::OrderId buy_order_id=aggressor.side == core::Side::BUY ? aggressor.id : passive.id;
+
+            const core::OrderId sell_order_id=aggressor.side==core::Side::SELL ? aggressor.id : passive.id;
+
+            push_event(Event::make(Trade{
+                .sequence_number=next_sequence(),
+                .timestamp=timestamp,
+                .match_id=next_match_id_++,
+                .symbol=symbol_,
+                .buy_order_id=buy_order_id,
+                .sell_order_id=sell_order_id,
+                .price=price,
+                .qty=qty,
+                
+            }))
+
+        }
+
+        void emit_passive_fill_state(core::Timestamp timestamp,const Order& passive,core::Quantity filled_qty,core::Price price){
+            if(passive.qty==0){
+                push_event(Event::make(OrderFilled{
+                    .sequence_number=next_sequence(),
+                    .timestamp=timestamp,
+                    .filled_qty=filled_qty,
+                    .price=price,
+                }));
+                return;
+            }
+
+            push_event(Event::make(OrderPartiallyFilled{
+                .sequence_number=,
+                .timestamp=timestamp,
+                .order_id=passive.id,
+                .filled_qty=filled_qty,
+                .remaining_qty=passive.qty,
+                .price=price,
+            }));
 
         }
     };
