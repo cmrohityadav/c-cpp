@@ -477,6 +477,10 @@ namespace exchange::matching
             emit_trade(event_timestamp,aggressor,passive,trade_price,trade_qty);
 
             emit_passive_fill_state(event_timestamp,passive,trade_qty,trade_price);
+
+            if(passive.qty==0){
+                retire_order(passive,core::OrderStatus::FILLED,false);
+            }
         }
 
         void emit_trade(core::Timestamp timestamp,const Order& aggressor,const Order& passive,core::Price price,core::Quantity qty){
@@ -510,7 +514,7 @@ namespace exchange::matching
             }
 
             push_event(Event::make(OrderPartiallyFilled{
-                .sequence_number=,
+                .sequence_number=next_sequence(),
                 .timestamp=timestamp,
                 .order_id=passive.id,
                 .filled_qty=filled_qty,
@@ -518,6 +522,43 @@ namespace exchange::matching
                 .price=price,
             }));
 
+        }
+
+        void retire_order(Order& order,core::OrderStatus terminal_status,bool refresh_best = true){
+            bool removed_best_level=false;
+            if(order.parent_level != nullptr){
+                Level* level=order.parent_level;
+                level->remove_order(&order);
+
+                if(level->is_empty()){
+                    removed_best_level=order.side==core::Side::BUY ? best_bid_==level : best_ask_==level;
+                    
+                    deactivate_level(order.side,level->price,level);
+
+                }
+            }else if(order.is_stop_order()){
+                erase_stop_reference(order)l
+            }
+        }
+
+        void deactivate_level(core::Side side,core::Price price,Level* level) noexcept{
+            if(side==core::Side::BUY){
+                auto level_itr=bids_.find(price);
+                if(level_itr!=bids_.end()){
+                    level_itr->second=nullptr;
+                }
+            }else{
+                auto level_itr=asks_.find(price);
+                if(level_itr!=bids_.end()){
+                    level_itr->second=nullptr;
+                }
+                level_pool_.deallocate(level);
+            }
+        }
+
+        void erase_stop_reference(const Order& order){
+            StopMap& stops=order.side==core::Side::BUY ? stop_buys_ : stop_sells_;
+            
         }
     };
 
