@@ -410,6 +410,12 @@ namespace exchange::matching
                     match_fifo_at_level(aggressor,*level,event_timestamp,last_fill_price);
                 }
             }
+
+            refresh_best_level(resting_side);
+
+            if(last_fill_price!=0){
+                trigger_stop_orders(event_timestamp);
+            }
         }
 
         void match_fifo_at_level(Order& aggressor,Level& level,core::Timestamp event_timestamp,core::Price& last_fill_pricce){
@@ -480,6 +486,11 @@ namespace exchange::matching
 
             if(passive.qty==0){
                 retire_order(passive,core::OrderStatus::FILLED,false);
+            }else if(passive.display_qty==0 && passive.hidden_qty>0){
+                replenish_iceberg(passive,event_timestamp);
+            }else{
+                passive.status=core::OrderStatus::PARTIALLY_FILLED;
+                orders_[passive.id].last_status=passive.status;
             }
         }
 
@@ -539,6 +550,17 @@ namespace exchange::matching
             }else if(order.is_stop_order()){
                 erase_stop_reference(order)l
             }
+
+            orders_[order.id]=OrderRecord{
+                .order=nullptr,
+                .last_status=terminal_status,
+            };
+
+            order_pool_.deallocate(&order);
+
+            if(refresh_best && removed_best_level){
+                refresh_best_level(order.side);
+            }
         }
 
         void deactivate_level(core::Side side,core::Price price,Level* level) noexcept{
@@ -558,6 +580,36 @@ namespace exchange::matching
 
         void erase_stop_reference(const Order& order){
             StopMap& stops=order.side==core::Side::BUY ? stop_buys_ : stop_sells_;
+            const auto [first,last]=stops.equal_range(order.trigger_price);
+
+            for(auto itr=first;itr!=last;++itr){
+                if(itr->second==&order){
+                    stops.erase(itr);
+                    return;
+                }
+            }
+        }
+
+        void refresh_best_level(core::Side side)noexcept{
+            if(side==core::Side::BUY){
+                best_bid_ = first_active_level(bids_);
+            }else{
+                best_ask_ = first_active_level(asks_);
+            }
+        }
+
+        template <typename LevelMap>
+        [[nodiscard]] static Level* first_active_level(const LevelMap& levels)noexcept{
+            for(const auto& [price,level]: levels) {
+                (void)price;
+                if(level != nullptr){
+                    return level;
+                }
+            }
+            return nullptr;    
+        }
+
+        void trigger_stop_orders(core::Timestamp event_timestamp){
             
         }
     };
