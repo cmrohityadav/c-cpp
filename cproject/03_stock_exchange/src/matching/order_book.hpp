@@ -343,6 +343,7 @@ namespace exchange::matching
             core::Price last_fill_price=0;
             match(order,event_timestamp,last_fill_price);
             
+            
         }
 
         
@@ -375,6 +376,8 @@ namespace exchange::matching
 
            if(aggressor.side==core::Side::BUY){
                 match_against_levels(aggressor,asks_,core::Side::SELL,event_timestamp,last_fill_price);
+           }else{
+            match_against_levels(aggressor,bids_,core::Side::BUY,event_timestamp,last_fill_price);
            }
 
         }
@@ -610,7 +613,48 @@ namespace exchange::matching
         }
 
         void trigger_stop_orders(core::Timestamp event_timestamp){
+            bool triggered_any=false;
+
+            do
+            {
+                triggered_any=false;
+                while(!stop_buys_.empty()){
+                    auto stop_itr=stop_buys_.begin();
+                    if(stop_itr->first > last_trade_price){
+                        break;
+                    }
+
+                    Order* order=stop_itr->second;
+                    stop_buys_.erase(stop_itr);
+                    activate_stop_order(*order,event_timestamp);
+                    triggered_any=true;
+                }
+
+                while(true){
+                    auto stop_itr=stop_sells_.lower_bound(last_trade_price);
+                    if(stop_itr==stop_sells_.end()){
+                        break;
+                    }
+                    Order* order=stop_itr->second;
+                    stop_sells_.erase(stop_itr);
+                    activate_stop_order(*order,event_timestamp);
+                    triggered_any=true;
+                }
+            } while (triggered_any);
             
+        }
+
+        void activate_stop_order(Order& order,core::Timestamp event_timestamp){
+            order.timestamp=event_timestamp;
+            if(order.type==core::OrderType::STOP){
+                order.type=core::OrderType::MARKET;
+                order.price=0;
+            }else{
+                order.type=core::OrderType::LIMIT;
+            }
+
+            execute_inbound_order(order,event_timestamp,false);
+
         }
     };
 
