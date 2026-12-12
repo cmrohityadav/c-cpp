@@ -342,8 +342,28 @@ namespace exchange::matching
             const core::Quantity original_qty=order.qty;
             core::Price last_fill_price=0;
             match(order,event_timestamp,last_fill_price);
-            
-            
+
+            core::Quantity total_filled=original_qty - order.qty;
+            if(total_filled>0){
+                emit_aggressor_fill_state(event_timestamp,order,)
+            }
+
+            if(order.qty==0){
+                retire_order(order,core::OrderStatus::FILLED);
+                return;
+            }
+
+            if(allow_resting(order.type)){
+                prepare_visible_slice(order);
+                insert_order(&order);
+                emit_rested(event_timestamp,order);
+                order.status= total_filled> 0 ? core::OrderStatus::PARTIALLY_FILLED: core::OrderStatus::ACCEPTED;
+                orders_[order.id].last_status=order.status;
+                return;
+            }
+
+            emit_canceled(event_timestamp,order.id,order.qty);
+            retire_order(order,core::OrderStatus::CANCELED);
         }
 
         
@@ -538,6 +558,28 @@ namespace exchange::matching
 
         }
 
+        void emit_aggressor_fill_state(core::Timestamp timestamp,const Order& aggressor,core::Quantity total_filled,core::Price last_fill_price){
+            if(aggressor.qty==0){
+                push_event(Event::make(OrderFilled{
+                    .sequence_number=next_sequence(),
+                    .timestamp=timestamp,
+                    .order_id=aggressor.id,
+                    .filled_qty=total_filled,
+                    .price=last_fill_price,
+                }));
+                return;
+            }
+
+            push_event(Event::make(OrderPartiallyFilled{
+                .sequence_number=next_sequence(),
+                .timestamp=timestamp,
+                .order_id=aggressor.id,
+                .filled_qty=total_filled,
+                .remaining_qty=aggressor.qty,
+                .price=last_fill_price,
+            }));
+        }
+
         void retire_order(Order& order,core::OrderStatus terminal_status,bool refresh_best = true){
             bool removed_best_level=false;
             if(order.parent_level != nullptr){
@@ -655,6 +697,85 @@ namespace exchange::matching
 
             execute_inbound_order(order,event_timestamp,false);
 
+        }
+
+        [[nodiscard]] bool allow_resting(core::OrderType type)noexcept{
+           return (type == core::OrderType::LIMIT ||  type==core::OrderType::GTC || type == core::OrderType::ICEBERG || type==core::OrderType::POST_ONLY || type==core::OrderType::STOP_LIMIT );
+           prepare_visible_slice(order);
+           insert_order(&order);
+        }
+
+        void insert_order(Order* order){
+            Level* level= find_or_create_level(order->side,order->price); 
+            if(level==nullptr)[[unlikely]]{
+                std::abort();
+            }
+
+            level->add_order(order);
+            if(order->side == core::Side::BUY){
+                if(best_bid_ ==nullptr || level->price > best_bid_->price){
+                    best_bid_=level;
+                }
+            }else if(best_ask_== nullptr || level->price< best_ask_->price){
+                best_ask_=level;
+            }
+        }
+
+        [[nodiscard]] Level* find_or_create_level(core::Side side,core::Price price){
+            if(sid==core::Side::BUY){
+                return find_or_create_level_impl(bids_,price);
+            }
+
+            return find_or_create_level_impl(asks_,price);
+        }
+
+        template<typename LevelMap>
+        [[nodiscard]] Level* find_or_create_level_impl(LevelMap& levels,core::Price price){
+                const auto level_itr=levels.find(price);
+                if(level_itr != levels.end()){
+                    if(level_itr->second != nullptr){
+                        return level_itr->second;
+                    }
+
+                    Level* recycled_level= allocated_level(price);
+                    level_itr->second=recycled_level;
+                    return recycled_level;
+                }
+
+                Level* level=allocate_level(price);
+                if(level==nullptr){
+                    return nullptr;
+                }
+
+                levels.emplace(price,level);
+                return level;
+
+                
+        }
+
+        [[nodiscard]] Level* allocate_level(core::Price price) noexcept{
+            Level* level= level_pool_.allocate();
+
+            if(level== nullptr){
+                return nullptr;
+            }
+
+            return std::construct_at(level,Level{
+                .price=price,
+                .total_qty=0,
+                .order_count=0,
+                .head=nullptr,
+                .tail=nullptr,
+            });
+        }
+
+        void emit_canceled(core::Timestamp timestamp,core::OrderId order_id,core::Quantity canceled_qty){
+            push_event(Event::make(OrderCanceled{
+                .sequence_number=next_sequence(),
+                .timestamp=timestamp,
+                .order_id=order_id,
+                .canceled_qty=canceled_qty;
+            }));
         }
     };
 
