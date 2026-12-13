@@ -143,6 +143,22 @@ namespace exchange::matching
 
         }
 
+     std::span<const Event>cancel_order(core::OrderId order_id,core::Timestamp timestamp){
+        reset_events();
+        auto* order=find_active_order(order_id);
+        if(order==nullptr){
+            emit_rejected(timestamp,order_id,lookup_reject_reason(order_id));
+            return events;
+        }
+
+        const core::Quantity canceled_qty= order->qty;
+        order->status=core::OrderStatus::CANCELED;
+        emit_canceled(timestamp,order_id,canceled_qty);
+        retire_order(*order,core::OrderStatus::CANCELED);
+        return events;
+
+     }   
+
     private:
         core::Symbol symbol_{};
 
@@ -776,6 +792,24 @@ namespace exchange::matching
                 .order_id=order_id,
                 .canceled_qty=canceled_qty;
             }));
+        }
+
+        [[nodiscard]] Order* find_active_order(core::OrderId order_id)noexcept{
+            const auto itr =orders_.find(order_id);
+            if(itr==orders_.end()){
+                return nullptr;
+            }
+
+            return itr->second.order;
+        }
+
+        [[nodiscard]] ReasonCode lookup_reject_reason(core::OrderId order_id) const noexcept{
+            const auto itr=orders_.find(order_id);
+            if(itr==orders_.end()){
+                return ReasonCode::ORDER_NOT_FOUND;
+            }
+            return ReasonCode::ORDER_NOT_ACTIVE;
+
         }
     };
 
