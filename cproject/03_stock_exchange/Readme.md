@@ -160,6 +160,46 @@ Match ! 500 shares trade
 - multimap | RBT
 
 
+## Memory
+- bit   -> 0 or 1
+- byte  -> 8 bits
+
+### decimal number
+- It having base 10
+
+### hexadecimal
+- it having base 16
+- 0 to 9 and A to F
+```txt
+0x29=2*16+9*1 = 2*16^1 + 9*16^0
+    
+```
+
+## NETWORKING
+- IP Address -> 127.0.0.1 (localhost)
+- PORT       -> 0 to 65535
+
+### TCP
+- Nothing is lost
+- Nothing is duplicated
+- Everything arrive in order
+
+### Protocol aggreement
+1. what does this message end?
+2. what kind of messsage  is it?
+3. what is it about and what is it replying to?
+
+### FIX Protocol
+- Financial Information Exchange
+
+
+
+
+
+
+
+
+
 
 
 
