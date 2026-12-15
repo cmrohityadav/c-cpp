@@ -144,24 +144,87 @@ namespace exchange::gateway::protocol{
         std::uint32_t new_quantity;
     };
     
-    struct __attribute__((packed)){
+    struct __attribute__((packed)) OrderAcceptedMsg{
         MessageHeader header;
+        std::uint64_t order_id;
+        std::uint32_t participant_id;
+        char symbol[8];
+        std::uint8_t side;
+        std::int64_t price;
+        std::uint32_t quantity;
+        std::uint8_t order_type;
     };
-    struct __attribute__((packed)){
+
+    struct __attribute__((packed)) OrderRejectedMsg{
         MessageHeader header;
+        std::uint64_t order_id;
+        std::uint8_t rejected_msg_type;
+        std::uint8_t reason_domain;
+        std::uint16_t reason_code;
     };
-    struct __attribute__((packed)){
+
+    struct __attribute__((packed)) OrderFilledMsg{
         MessageHeader header;
+        std::uint64_t order_id;
+        std::int64_t price;
+        std::uint32_t fill_qty;
+        std::uint32_t remaining_qty;
     };
-    struct __attribute__((packed)){
+
+    struct __attribute__((packed)) OrderCanceledMsg{
         MessageHeader header;
+        std::uint64_t order_id;
+        std::uint32_t canceled_qty;
     };
-    struct __attribute__((packed)){
+
+    struct __attribute__((packed)) OrderReducedMsg{
         MessageHeader header;
+        std::uint64_t order_id;
+        std::uint32_t new_quantity;
     };
-    struct __attribute__((packed)){
+    
+    struct __attribute__((packed)) TradeMsg{
         MessageHeader header;
+        std::uint64_t trade_id;
+        char symbol[8];
+        std::uint64_t buy_order_id;
+        std::uint64_t sell_order_id;
+        std::int64_t price;
+        std::uint32_t quantity;
     };
+
+
+    static_assert(std::is_trivially_copyable_v<MessageHeader>);
+    static_assert(std::is_trivially_copyable_v<LoginMsg>);
+    static_assert(std::is_trivially_copyable_v<LoginAckMsg>);
+    static_assert(std::is_trivially_copyable_v<HeartbeatMsg>);
+    static_assert(std::is_trivially_copyable_v<NewOrderMsg>);
+    static_assert(std::is_trivially_copyable_v<NewStopOrderMsg>);
+    static_assert(std::is_trivially_copyable_v<CancelOrderMsg>);
+    static_assert(std::is_trivially_copyable_v<ModifyOrderMsg>);
+    static_assert(std::is_trivially_copyable_v<OrderAcceptedMsg>);
+    static_assert(std::is_trivially_copyable_v<OrderRejectedMsg>);
+    static_assert(std::is_trivially_copyable_v<OrderFilledMsg>);
+    static_assert(std::is_trivially_copyable_v<OrderCanceledMsg>);
+    static_assert(std::is_trivially_copyable_v<OrderReducedMsg>);
+    static_assert(std::is_trivially_copyable_v<TradeMsg>);
+
+
+    static_assert(sizeof(MessageHeader) == 15);
+    static_assert(sizeof(LoginMsg) == 47);
+    static_assert(sizeof(LoginAckMsg) == 20);
+    static_assert(sizeof(HeartbeatMsg) == 15);
+    static_assert(sizeof(NewOrderMsg) == 50);
+    static_assert(sizeof(NewStopOrderMsg) == 54);
+    static_assert(sizeof(CancelOrderMsg) == 31);
+    static_assert(sizeof(ModifyOrderMsg) == 43);
+    static_assert(sizeof(OrderAcceptedMsg) == 49);
+    static_assert(sizeof(OrderRejectedMsg) == 27);
+    static_assert(sizeof(OrderFilledMsg) == 39);
+    static_assert(sizeof(OrderCanceledMsg) == 27);
+    static_assert(sizeof(OrderReducedMsg) == 27);
+    static_assert(sizeof(TradeMsg) == 59);
+    
 
     
 
