@@ -226,8 +226,86 @@ namespace exchange::gateway::protocol{
     static_assert(sizeof(TradeMsg) == 59);
     
 
-    
+    template<typename Message>
+    [[nodiscard]] constexpr MessageHeader make_header(std::uint8_t msg_type,std::uint32_t sequence=0,std::uint64_t client_request_id=0) noexcept{
+        static_assert(std::is_trivially_copyable_v<Message>,"Wire message must stay trivially copyable");
+
+        return MessageHeader{
+            .length=static_cast<std::uint16_t>(sizeof(Message)),
+            .msg_type=msg_type,
+            .sequence=sequence,
+            .client_request_id=client_request_id,
+
+        };
+    }
+
+    [[nodiscard]] constexpr std::uint16_t expected_message_length(std::uint8_t msg_type) noexcept
+    {
+        switch (msg_type)
+        {
+        case MSG_LOGIN:
+            return sizeof(LoginMsg);
+        case MSG_LOGIN_ACK:
+            return sizeof(LoginAckMsg);
+        case MSG_HEARTBEAT:
+            return sizeof(HeartbeatMsg);
+        case MSG_NEW_ORDER:
+            return sizeof(NewOrderMsg);
+        case MSG_NEW_STOP_ORDER:
+            return sizeof(NewStopOrderMsg);
+        case MSG_CANCEL_ORDER:
+            return sizeof(CancelOrderMsg);
+        case MSG_MODIFY_ORDER:
+            return sizeof(ModifyOrderMsg);
+        case MSG_ORDER_ACCEPTED:
+            return sizeof(OrderAcceptedMsg);
+        case MSG_ORDER_REJECTED:
+            return sizeof(OrderRejectedMsg);
+        case MSG_ORDER_FILLED:
+            return sizeof(OrderFilledMsg);
+        case MSG_ORDER_CANCELED:
+            return sizeof(OrderCanceledMsg);
+        case MSG_ORDER_REDUCED:
+            return sizeof(OrderReducedMsg);
+        case MSG_TRADE:
+            return sizeof(TradeMsg);
+        default:
+            return 0;
+        }
+    }
 
 
+    [[nodiscard]] constexpr bool is_known_message_type(std::uint8_t msg_type) noexcept{
+        return expected_message_length(msg_type) !=0;
+    }
 
+    [[nodiscard]] constexpr bool has_valid_length(const MessageHeader& header)noexcept{
+
+        const std::uint16_t expected=expected_message_length(header.msg_type);
+        return expected!=0 && header.length==expected;
+    }
+
+    template<typename Message>
+    inline void encode(const Message& msg,std::uint8_t* buffer) noexcept{
+        static_assert(std::is_trivially_copyable_v<Message>,"Wire messages must stay trivially copyable");
+        std::memcpy(buffer, &msg, sizeof(Message)); 
+    }
+
+    template <typename Message>
+    [[nodiscard]] inline Message decode(const std::uint8_t* buffer) noexcept
+    {
+        static_assert(std::is_trivially_copyable_v<Message>,
+                      "Wire messages must stay trivially copyable.");
+        Message msg{};
+        std::memcpy(&msg, buffer, sizeof(Message));
+        return msg;
+    }
+
+    template <typename Message>
+    [[nodiscard]] inline const Message* view_message(const std::uint8_t *buffer) noexcept
+    {
+        static_assert(alignof(Message) == 1,
+                      "Packed wire messages must be byte aligned.");
+        return reinterpret_cast<const Message *>(buffer);
+    }
 }
