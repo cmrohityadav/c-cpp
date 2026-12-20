@@ -28,6 +28,7 @@ namespace exchange::matching{
         core::ParticipantId participant_id{0};
         core::Price trigger_price{0};
         core::Quantity display_qty{0};
+        std::uint32_t  request_token{0};
     };
 
     static_assert(std::is_trivially_copyable_v<RequestAction>);

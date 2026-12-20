@@ -193,6 +193,12 @@ Match ! 500 shares trade
 - Financial Information Exchange
 
 
+## FD file descriptor
+ 
+## vtable
+fn addresses per class <- obj
+
+
 
 
 
