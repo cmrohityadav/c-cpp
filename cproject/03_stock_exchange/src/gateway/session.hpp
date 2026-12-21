@@ -126,6 +126,23 @@ namespace exchange::gateway{
             }
 
             std::uint8_t* write_ptr=reserve_outbound_bytes(message_length);
+            if(write_ptr==nullptr)[[unlikely]]{
+                disconnect_requested_=true;
+                state_=SessionState::DISCONNECTED;
+                return;
+            }
+
+            std::memcpy(write_ptr,msg,message_length);
+
+            auto outbound_header=protocol::decode<protocol::MessageHeader>(write_ptr);
+            outbound_header.sequence=send_seq_++;
+
+            protocol::encode(outbound_header,write_ptr);
+
+            if(flush_send_buffer()== SendFlushResult::SOCKET_ERROR){
+                disconnect_requested_=true;
+                state_=SessionState::DISCONNECTED;
+            }
         }
 
 
