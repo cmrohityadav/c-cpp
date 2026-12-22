@@ -145,6 +145,62 @@ namespace exchange::gateway{
             }
         }
 
+        void on_login(const protocol::LoginMsg& msg)noexcept{
+            if(state_ ==SessionState::ACTIVE){
+                send_gateway_reject(0,protocol::MSG_LOGIN,protocol::GatwayrejectionReason::ALREADY_LOGGED_IN,msg.header.client_request_id);
+                return;
+            }
+
+            if(!has_non_empty_text(msg.username,sizeof(msg.username))){
+                send_gateway_reject(0,protocol::MSG_LOGIN,protocol::GatwayrejectionReason::INVALID_CREDENTIALS,msg.header.client_request_id);
+                return;
+            }
+
+            const std::string_view username=field_text_view(msg.username,sizeof(msg.username));
+            const std::string_view password=field_text_view(msg.password,sizeof(msg.password));
+
+            if(authenticator_ != nullptr){
+                if(!authenticator_->authenticate(username,password,participant_id_)){
+                    send_gateway_reject(0,protocol::MSG_LOGIN,protocol::GatwayrejectionReason::INVALID_CREDENTIALS,msg.header.client_request_id);
+                    return;
+                }
+            }else{
+                participant_id_=(*next_participant_id_)++;
+            }
+
+            protocol::LoginAckMsg ack{
+                .header=protocol::make_header<protocol::LoginAckMsg>(protocol::MSG_LOGIN_ACK,0,msg.header.client_request_id),
+                .participant_id=participant_id_,
+                .session_state= protocol::SESSION_STATE_ACTIVE,
+            };
+
+            state_=SessionState::ACTIVE;
+            send_message(&ack.header);
+
+        }
+
+        void check_heartbeat(core::Timestamp now) noexcept{
+            if(state_==SessionState::DISCONNECTED){
+                return;
+            }
+            const core::Timestamp silence = now - last_heartbeat_recv_;
+            if(silence >= HEARTBEAT_DISCONNECT_INTERVAL_NS){
+                disconnect_requested_=true;
+                state_=SessionState::DISCONNECTED;
+                return;
+            }
+
+            const core::Timestamp since_last_heartbeat=now - last_heartbeat_sent_;
+            if(silence >= HEARTBEAT_SEND_INTERVAL_NS && since_last_heartbeat>= HEARTBEAT_SEND_INTERVAL_NS){
+               protocol::HeartbeatMsg heatbeat{
+                .header=protocol::make_header<protocol::HeartbeatMsg>(protocol::MSG_HEARTBEAT),
+               };
+               last_heartbeat_sent_=now;
+               send_message(&heatbeat.header); 
+            }
+
+        }
+
 
         private:
         static constexpr std::size_t RECV_BUFFER_CAPACITY=16'384;
@@ -152,7 +208,7 @@ namespace exchange::gateway{
 
         int socket_fd{-1};
         SessionState state_{SessionState::CONNECTED};
-        core::ParticipantId participant_id{0};
+        core::ParticipantId participant_id_{0};
         std::uint32_t recv_seq_{1};
         std::uint32_t send_seq_{1};
         std::array<std::uint8_t,RECV_BUFFER_CAPACITY>recv_buffer_{};
