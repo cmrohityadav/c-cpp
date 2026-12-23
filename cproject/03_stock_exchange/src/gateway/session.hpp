@@ -201,12 +201,84 @@ namespace exchange::gateway{
 
         }
 
+        [[nodiscard]] SendFlushResult flush_send_buffer()noexcept{
+            while(inline_send_offset_ < inline_send_size_){
+                const auto* write_ptr=inline_send_buffer_.data() + inline_send_offset_; 
+                const ssize_t pending_bytes=inline_send_size_ - inline_send_offset_;
+
+                const ssize_t written=::send(socket_fd_,write_ptr,pending_bytes,0);
+
+                if(written>0){
+                    inline_send_offset_+=static_cast<std::size_t>(written);
+                    continue;
+                }
+
+                if(written== -1 && (errno ==EAGAIN || errno==EWOULDBLOCK)){
+                    return SendFlushResult::WOULD_BLOCK;
+                }
+
+                return SendFlushResult::SOCKET_ERROR;
+
+            }
+
+            inline_send_offset_=0;
+            inline_send_size_=0;
+
+            while(first_send_block_ != INVALID_SEND_BLOCK_INDEX){
+                if(send_block_pool_ == nullptr)[[unlikely]]{
+                    return SendFlushResult::SOCKET_ERROR;
+                }
+
+                SendBufferBlock& block= send_block_pool_->block(first_send_block_);
+                while(block.offset < block.size){
+                    const auto* write_ptr=block.bytes.data()+ block.offset;
+                    std::size_t pending_bytes=block.size - block.offset;
+                    
+                    const ssize_t written=::send(socket_fd_,write_ptr,pending_bytes,0);
+
+                    if(written>0){
+                        block.offset=static_cast<std::uint16_t>(block.offset + static_cast<std::size_t>(written));
+                        continue;
+                    }
+
+                    if(written== -1 && (errno ==EAGAIN || errno==EWOULDBLOCK))
+                    {
+                        return SendFlushResult::WOULD_BLOCK;
+                    }
+
+                    return SendFlushResult::SOCKET_ERROR;
+
+                }
+
+                release_front_sned_block();
+            }
+
+            return SendFlushResult::FLUSHED;
+        }
+
+
+        [[nodiscard]] int socket_fd() const noexcept { return socket_fd_; }
+
+        [[nodiscard]] core::ParticipantId participant_id() const noexcept {
+            return participant_id_;
+        }
+
+        [[nodiscard]] bool has_pending_write() const noexcept {
+            return ((inline_send_size_ > inline_send_offset_) || (first_send_block_ != INVALID_SEND_BLOCK_INDEX));
+        }
+
+        [[nodiscard]] bool disconnect_requested() const noexcept {
+            return disconnect_requested_;
+        }
+        
+
+
 
         private:
         static constexpr std::size_t RECV_BUFFER_CAPACITY=16'384;
         static constexpr std::size_t INLINE_SEND_BUFFER_CAPACITY=4'096;
 
-        int socket_fd{-1};
+        int socket_fd_{-1};
         SessionState state_{SessionState::CONNECTED};
         core::ParticipantId participant_id_{0};
         std::uint32_t recv_seq_{1};
