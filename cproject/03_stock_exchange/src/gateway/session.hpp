@@ -299,6 +299,152 @@ namespace exchange::gateway{
         SessionEventSink* event_sink_{nullptr};
         SessionAuthenticator* authenticator_{nullptr};
         SendBufferBlockPool* send_block_pool_{nullptr};
+
+        [[nodiscard]] static bool has_non_empty_text(const char* text,std::size_t length) noexcept{
+            for(std::size_t index=0;index<length;++index){
+                if(text[index] != '\0'){
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        [[nodiscard]] static std::string_view field_text_view(const char* text,std::size_t length) noexcept{
+            std::size_t used=0;
+            while(used<length && text[used] != '\0'){
+                ++used;
+            }
+            return std::string_view(text,used);
+        }
+
+        [[nodiscard]] static core::Symbol decode_symbol(const char wire_symbol[8]) noexcept{
+            core::Symbol symbol{};
+            std::memcpy(symbol.data(),wire_symbol,symbol.size());
+            return symbol;
+        }
+
+        [[nodiscard]] static bool decode_side(std::uint8_t side_code,core::Side& side) noexcept{
+            switch(side_code){
+               case protocol::SIDE_BUY:
+               side=core::Side::BUY;
+               return true;
+               
+               case protocol::SIDE_SELL:
+               side=core::Side::SELL;
+               return true;
+
+               default:
+               return false;
+            }
+        }
+
+        [[nodiscard]] static bool decode_order_type(std::uint8_t order_type,std::uint8_t time_in_force,core::OrderType& translated_type)noexcept{
+            switch (order_type){
+
+                case protocol::ORDER_TYPE_LIMIT:
+                    switch(time_in_force){
+                        case protocol::TIME_IN_FORCE_IOC:
+                            translated_type=core::OrderType::IOC;
+                            return true;
+                        case protocol::TIME_IN_FORCE_FOK:
+                            translated_type=core::OrderType::FOK;
+                            return true;
+                        case protocol::TIME_IN_FORCE_GTC:
+                            translated_type=core::OrderType::GTC;
+                            return true;
+                        default:
+                         return false;
+                    }
+                
+                case protocol::ORDER_TYPE_MARKET:
+                    translated_type= core::OrderType::MARKET;
+                    return time_in_force == protocol::TIME_IN_FORCE_FOK || time_in_force== protocol::TIME_IN_FORCE_GTC || time_in_force== protocol::TIME_IN_FORCE_IOC;
+
+                case protocol::ORDER_TYPE_ICEBERG:
+                    translated_type= core::OrderType::ICEBERG;
+                    return time_in_force == protocol::TIME_IN_FORCE_GTC;
+                case protocol::ORDER_TYPE_POST_ONLY:
+                    translated_type= core::OrderType::POST_ONLY;
+                    return time_in_force == protocol::TIME_IN_FORCE_GTC;
+                case protocol::ORDER_TYPE_STOP:
+                    translated_type=core::OrderType::STOP;
+                    return time_in_force==protocol::TIME_IN_FORCE_GTC;
+                case protocol::ORDER_TYPE_STOP_LIMIT:
+                    translated_type=core::OrderType::STOP_LIMIT;
+                    return time_in_force==protocol::TIME_IN_FORCE_GTC;
+                default:
+                    return false;
+                }
+                
+
+        }
+
+        void send_gateway_reject(core::OrderId order_id,std::uint8_t rejected_msg_type,protocol::GatwayrejectionReason reason,std::uint64_t client_request_id)noexcept{
+           protocol::OrderRejectedMsg reject{
+            .header=protocol::make_header<protocol::OrderRejectedMsg>(protocol::MSG_ORDER_REJECTED,0,client_request_id),
+            .order_id=order_id,
+            .rejected_msg_type=rejected_msg_type,
+            .reason_domain=protocol::REJECT_DOMAIN_GATEWAY,
+            .reason_code=static_cast<std::uint16_t>(reason),
+
+           };
+           send_message(&reject.header);
+        }
+
+        [[nodiscard]] bool enqueue_order(matching::InboundOrder order,std::uint8_t request_msg_type,std::uint64_t client_request_id)noexcept{
+            if(event_sink_ !=nullptr){
+                order.request_token==event_sink_->register_request(socket_fd_,order,request_msg_type,client_request_id);
+            }
+
+            if(!inbound_queue_.push(order)){
+                if(event_sink_ !=nullptr){
+                    event_sink_->cancel_request(order.request_token);
+                }
+                send_gateway_reject(order.order_id,request_msg_type,protocol::GatwayrejectionReason::INBOUND_QUEUE_FULL,client_request_id);
+                return false;
+            }
+
+            return true;
+
+        }
+
+        void on_new_order(const protocol::NewOrderMsg& msg)noexcept{
+            if(state_!= SessionState::ACTIVE){
+                send_gateway_reject(msg.order_id,protocol::MSG_NEW_ORDER,protocol::GatwayrejectionReason::NOT_LOGGED_IN,msg.header.client_request_id);
+                return;
+            }
+            
+            core::Side side{};
+            if(!decode_side(msg.side,side)){
+                send_gateway_reject(msg.order_id,protocol::MSG_NEW_ORDER,protocol::GatwayrejectionReason::INVALID_SIDE,msg.header.client_request_id);
+                return;
+            }
+            
+            core::OrderType order_type{};
+            if(!decode_order_type(msg.order_type,msg.time_in_force,order_type)){
+                send_gateway_reject(msg.order_id,protocol::MSG_NEW_ORDER,protocol::GatwayrejectionReason::INVALID_ORDER_TYPE,msg.header.client_request_id);
+                return;
+            }
+
+            const matching::InboundOrder order{
+                .action=matching::RequestAction::ADD,
+                .symbol=decode_symbol(msg.symbol),
+                .order_id=msg.order_id,
+                .side= side,
+                .price=msg.price,
+                .qty=msg.quantity,
+                .order_type=order_type,
+                .timestamp=inbound_clock_->next(),
+                .participant_id=participant_id_,
+                .trigger_price=0,
+                .display_qty=msg.display_qty,
+            };
+
+            (void)enqueue_order(order,protocol::MSG_NEW_ORDER,msg.header.client_request_id);
+            
+
+        }
     };
 
 }
