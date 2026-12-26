@@ -198,6 +198,9 @@ Match ! 500 shares trade
 ## vtable
 fn addresses per class <- obj
 
+## EAGAIN and EWOULDBLOCK
+## EPIPE
+
 
 
 

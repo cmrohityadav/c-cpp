@@ -445,6 +445,119 @@ namespace exchange::gateway{
             
 
         }
+
+        void on_new_stop_order(const protocol::NewStopOrderMsg& msg)noexcept{
+            if(state_ != SessionState::ACTIVE){
+                send_gateway_reject(msg.order_id,protocol::MSG_NEW_STOP_ORDER,protocol::GatwayrejectionReason::NOT_LOGGED_IN,msg.header.client_request_id);
+                return;
+            }
+
+            core::Side side{};
+            if(!decode_side(msg.side,side)){
+                send_gateway_reject(msg.order_id,protocol::MSG_NEW_STOP_ORDER,protocol::GatwayrejectionReason::INVALID_SIDE,msg.header.client_request_id);
+
+                return;
+            }
+
+            core::OrderType order_type{};
+            if (!decode_order_type(msg.order_type, msg.time_in_force, order_type) ||(order_type != core::OrderType::STOP && order_type != core::OrderType::STOP_LIMIT)) {
+                
+                send_gateway_reject(msg.order_id, protocol::MSG_NEW_STOP_ORDER,
+                                protocol::GatwayrejectionReason::INVALID_ORDER_TYPE,
+                                msg.header.client_request_id);
+                return;
+            }
+
+            const matching::InboundOrder order{
+                .action = matching::RequestAction::ADD,
+                .symbol = decode_symbol(msg.symbol),
+                .order_id = msg.order_id,
+                .side = side,
+                .price = msg.price,
+                .qty = msg.quantity,
+                .order_type = order_type,
+                .timestamp = inbound_clock_->next(),
+                .participant_id = participant_id_,
+                .trigger_price = msg.trigger_price,
+                .display_qty = 0,
+            };
+
+            (void)enqueue_order(order,protocol::MSG_NEW_STOP_ORDER,msg.header.client_request_id);
+
+        }
+
+        void on_cancel_order(const protocol::CancelOrderMsg &msg) noexcept
+        {
+            if (state_ != SessionState::ACTIVE)
+            {
+                send_gateway_reject(msg.order_id, protocol::MSG_CANCEL_ORDER,
+                                    protocol::GatwayrejectionReason::NOT_LOGGED_IN,
+                                    msg.header.client_request_id);
+                return;
+            }
+
+            const matching::InboundOrder order{
+                .action = matching::RequestAction::CANCEL,
+                .symbol = decode_symbol(msg.symbol),
+                .order_id = msg.order_id,
+                .timestamp = inbound_clock_->next(),
+                .participant_id = participant_id_,
+            };
+
+            (void)enqueue_order(order, protocol::MSG_CANCEL_ORDER,msg.header.client_request_id);
+
+        }
+
+        void on_modify_order(const protocol::ModifyOrderMsg& msg)noexcept{
+            
+            if (state_ != SessionState::ACTIVE)
+            {
+                send_gateway_reject(msg.order_id, protocol::MSG_CANCEL_ORDER,protocol::GatwayrejectionReason::NOT_LOGGED_IN,msg.header.client_request_id);
+                return;
+            }
+            const matching::InboundOrder order{
+                .action=matching::RequestAction::MODIFY,
+                .symbol=decode_symbol(msg.symbol),
+                .order_id=msg.order_id,
+                .price=msg.new_price,
+                .qty=msg.new_quantity,
+                .timestamp=inbound_clock_->next(),
+                .participant_id=participant_id_,
+
+            };
+
+            (void)enqueue_order(order,protocol::MSG_MODIFY_ORDER,msg.header.client_request_id);
+
+
+        }
+
+        void dispatch_message(const protocol::MessageHeader& header,const std::uint8_t* message)noexcept
+        {
+            last_heartbeat_recv_=core::steady_timestamp_now();
+
+            switch(header.msg_type){
+                case protocol::MSG_LOGIN:
+                    on_login(*protocol::view_message<protocol::LoginMsg>(message));
+                    break;
+                case protocol::MSG_HEARTBEAT:
+                    break;
+                case protocol::MSG_NEW_ORDER:
+                    on_new_order(*protocol::view_message<protocol::NewOrderMsg>(message));
+                    break;
+                case protocol::MSG_NEW_STOP_ORDER:
+                    on_new_stop_order(*protocol::view_message<protocol::NewStopOrderMsg>(message));
+                    break;
+                case protocol::MSG_CANCEL_ORDER:
+                    on_cancel_order(*protocol::view_message<protocol::CancelOrderMsg>(message));
+                    break;
+                case protocol::MSG_MODIFY_ORDER:
+                    on_modify_order(*protocol::view_message<protocol::ModifyOrderMsg>(message));
+                    break;
+                default:
+                    send_gateway_reject(0, header.msg_type,protocol::GatwayrejectionReason::UNKNOWN_MESSAGE_TYPE,header.client_request_id);
+                    break;
+                }
+        }
     };
 
 }
