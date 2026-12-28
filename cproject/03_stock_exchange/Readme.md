@@ -201,6 +201,26 @@ fn addresses per class <- obj
 ## EAGAIN and EWOULDBLOCK
 ## EPIPE
 
+### inline send buffer
+
+```text
++------------------+--------------------------+------------+
+|   already sent   |    waiting to be sent    |    free    |
++------------------+--------------------------+------------+
+0        inline_send_offset_       inline_send_size_     4096
+
+```
+### inline  Rec buffer
+```text
+                        5                      10
++-----------------------+-----------------------+
+|    unparsed bytes     |                       |
++-----------------------+-----------------------+
+0       offset      recv_size
+```
+
+
+
 
 
 

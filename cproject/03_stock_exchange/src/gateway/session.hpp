@@ -558,6 +558,120 @@ namespace exchange::gateway{
                     break;
                 }
         }
+
+        void parse_messages() noexcept{
+            std::size_t offset=0;
+            while(recv_size_ - offset >= sizeof(protocol::MessageHeader)){
+                 const auto header = protocol::decode<protocol::MessageHeader>(recv_buffer_.data() + offset);
+
+                if(header.length< sizeof(protocol::MessageHeader) || header.length > recv_buffer_.size()){
+                    send_gateway_reject(0,header.msg_type,protocol::GatwayrejectionReason::INVALID_MESSAGE_LENGTH,header.client_request_id);
+                    disconnect_requested_=true;
+                    state_=SessionState::DISCONNECTED;
+                    offset=recv_size_;
+                    break;
+                }
+
+                if(recv_size_ - offset < header.length){
+                    break;
+                }
+
+                if(!protocol::is_known_message_type(header.msg_type)){
+                    send_gateway_reject(0,header.msg_type,protocol::GatwayrejectionReason::UNKNOWN_MESSAGE_TYPE,header.client_request_id);
+                    ++recv_seq_;
+                    offset+=header.length;
+                    continue;
+                }
+
+                if(!protocol::has_valid_length(header)){
+                    send_gateway_reject(0,header.msg_type,protocol::GatwayrejectionReason::INVALID_MESSAGE_LENGTH,header.client_request_id);
+                    disconnect_requested_=true;
+                    state_=SessionState::DISCONNECTED;
+                    offset+=header.length;
+                    break;
+                }
+
+                if (header.sequence != recv_seq_)
+                {
+                    send_gateway_reject(0, header.msg_type,
+                                        protocol::GatwayrejectionReason::SEQUENCE_GAP,
+                                        header.client_request_id);
+                    disconnect_requested_ = true;
+                    state_ = SessionState::DISCONNECTED;
+                    offset += header.length;
+                    break;
+                }
+
+                dispatch_message(header, recv_buffer_.data() + offset);
+                ++recv_seq_;
+                offset += header.length;
+
+                if(disconnect_requested_){
+                    break;
+                }
+
+            }
+
+            if(offset==0){
+                return;
+            }
+            if(offset < recv_size_){
+                std::memmove(recv_buffer_.data(), recv_buffer_.data() + offset,recv_size_ - offset);
+            }
+            recv_size_-=offset;
+           
+        }
+
+
+        void compact_inline_send_buffer()noexcept{
+            if(inline_send_offset_ == 0){
+                return;
+            }
+
+            if(inline_send_offset_ == inline_send_size_){
+                inline_send_offset_=0;
+                inline_send_size_=0;
+                return;
+            }
+
+            std::memmove(inline_send_buffer_.data(),inline_send_buffer_.data()+ inline_send_offset_, inline_send_size_ - inline_send_offset_);
+            inline_send_size_ -=inline_send_offset_;
+            inline_send_offset_=0;
+        }
+
+        [[nodiscard]] std::uint8_t* reserve_outbound_bytes(std::size_t length) noexcept{
+            if(first_send_block_ == INVALID_SEND_BLOCK_INDEX && length< (inline_send_buffer_.size()-inline_send_size_))[[likely]]{
+                std::uint8_t *write_ptr = inline_send_buffer_.data() + inline_send_size_;
+                inline_send_size_ += length;
+                return write_ptr;
+            }
+
+            if(send_block_pool_ == nullptr)[[unlikely]]{
+                return nullptr;
+            }
+
+            const std::uint32_t block_index=send_block_pool_->allocate_block();
+            if(block_index == INVALID_SEND_BLOCK_INDEX) [[unlikely]]{
+                return nullptr;
+            }
+
+            SendBufferBlock& block=send_block_pool_->block(block_index);
+            block.size=static_cast<std::uint16_t>(length);
+            block.offset=0;
+            block.next=INVALID_SEND_BLOCK_INDEX;
+
+            if(last_send_block_ == INVALID_SEND_BLOCK_INDEX){
+                first_send_block_=block_index;
+            }else{
+                send_block_pool_->block(last_send_block_).next=block_index;
+
+            }
+            last_send_block_=block_index;
+
+
+        }
+
+
     };
 
 }
