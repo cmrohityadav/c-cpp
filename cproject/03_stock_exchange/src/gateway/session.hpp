@@ -670,6 +670,26 @@ namespace exchange::gateway{
             return block.bytes.data();
         }
 
+        void release_front_send_block() noexcept{
+            if(send_block_pool_ == nullptr || first_send_block_ == INVALID_SEND_BLOCK_INDEX){
+                return;
+            }
+
+            const std::uint32_t released= first_send_block_;
+            const std::uint32_t next=send_block_pool_->block(released).next ;
+            first_send_block_=next;
+            if(next== INVALID_SEND_BLOCK_INDEX){
+                last_send_block_= INVALID_SEND_BLOCK_INDEX;
+            }
+            send_block_pool_->release_block(released);
+        }
+
+        void release_all_send_blocks() noexcept{
+            while(first_send_block_ != INVALID_SEND_BLOCK_INDEX){
+                release_front_send_block();
+            }
+        }
+
 
     };
 
