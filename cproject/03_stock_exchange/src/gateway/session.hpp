@@ -667,8 +667,7 @@ namespace exchange::gateway{
 
             }
             last_send_block_=block_index;
-
-
+            return block.bytes.data();
         }
 
 
