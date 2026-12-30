@@ -219,6 +219,36 @@ fn addresses per class <- obj
 0       offset      recv_size
 ```
 
+## Event Loop
+```text
+forever:
+1. ask the OS which socket are ready
+2. handle each ready socket: accept,read or write....never wait
+3. Go back tp 1
+```
+
+### kqueue 
+- MAC
+1. Register
+2. wait
+                      watchlist(kqueue)
+- register fd 5       fd 5: Read
+- register fd 6       fd 6: Read
+- register fd 7       fd 7: Read
+- wait......
+-  bytes land in fd 7
+- fd is readable
+
+### epoll
+- Linux
+
+### io_uring
+- Linux
+
+### IO completion Ports(IOCP)
+- Linux
+
+
 
 
 
